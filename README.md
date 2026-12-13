@@ -1,4 +1,4 @@
-# 2K WipeFX (v0.1, discovery build)
+# 2K WipeFX (v0.1.1, discovery build)
 
 Separate project from DisplayFX. It hooks the game's broadcast wipe / replay / highlight functions, writes a log of when each one runs
 and for how long, and has two **experimental** switches to skip or swap the team-shield wipe. By default it only logs.
@@ -11,7 +11,7 @@ and for how long, and has two **experimental** switches to skip or swap the team
 4. Re-sign and install. It can sit next to DisplayFX; they hook different functions.
 
 ## Step 1: find the shield wipe (log only)
-Play until the shield wipe shows after a made basket, then read `Android/data/<package>/files/wipefx.log`.
+Play until the shield wipe shows after a made basket, then read `wipefx.log`. v0.1.1 tries, in this order: `Android/data/<package>/files/`, `/data/data/<package>/files/`, `/storage/emulated/0/AngkolFX/` (creating the folder if needed). Lines that cannot be written early at start-up are kept and written later.
 Each hooked function logs `begin` when it starts being called and `ended (N calls, X s)` when it stops. Example of what to look for:
 
     [ 812.340] FlowState_TeamWipe: begin
@@ -21,7 +21,7 @@ That tells which function is the shield scene and how long it lasts. Send me the
 Lines `missing: ...` mean the game build does not export that function. `hooks installed: N / 20` is the summary.
 
 ## Step 2: experimental switches
-Create `Android/data/<package>/files/wipefx.cfg` (re-read about once per second, no restart needed):
+Create `wipefx.cfg` in the same folder as the log (any of the three above) (re-read about once per second, no restart needed):
 
     mode=log          # default: only log
     mode=skip         # Wipe_Update gets a huge time step so wipes finish at once (all wipes, not only the team shield)
