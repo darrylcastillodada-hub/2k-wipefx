@@ -20,7 +20,7 @@
 #endif
 #include "And64InlineHook.hpp"
 
-#define VERSION "0.1"
+#define VERSION "0.1.1"
 
 // ---------------------------------------------------------------- time, paths, log
 static double now_sec() { timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + ts.tv_nsec * 1e-9; }
@@ -29,7 +29,9 @@ static double t0() { static double v = now_sec(); return v; }   // start of the 
 static char g_pkg[160]  = "com.t2ksports.nba2k20and";
 static char g_dir0[300] = "/storage/emulated/0/Android/data/com.t2ksports.nba2k20and/files/";
 static char g_dir1[300] = "/data/data/com.t2ksports.nba2k20and/files/";
+static char g_dir2[64] = "/storage/emulated/0/AngkolFX/";           // easy-to-find third place (same folder DisplayFX uses)
 static bool g_mainProc = true;
+static const char *dir_of(int k) { return k == 0 ? g_dir0 : (k == 1 ? g_dir1 : g_dir2); }
 
 static void init_paths() {
   t0();                       // package name from /proc/self/cmdline, so any repackaged APK keeps its own folder
@@ -44,7 +46,7 @@ static void init_paths() {
     snprintf(g_dir0, sizeof g_dir0, "/storage/emulated/0/Android/data/%s/files/", cmd);
     snprintf(g_dir1, sizeof g_dir1, "/data/data/%s/files/", cmd);
   }
-  if (const char *e = getenv("WIPEFX_DIR")) { snprintf(g_dir0, sizeof g_dir0, "%s/", e); snprintf(g_dir1, sizeof g_dir1, "%s/", e); }   // debug / tests
+  if (const char *e = getenv("WIPEFX_DIR")) { snprintf(g_dir0, sizeof g_dir0, "%s/", e); snprintf(g_dir1, sizeof g_dir1, "%s/", e); snprintf(g_dir2, sizeof g_dir2, "%s/", e); }   // debug / tests
 }
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -58,12 +60,16 @@ static void logf_(const char *fmt, ...) {
   __android_log_print(ANDROID_LOG_INFO, "2KWipeFX", "%s", msg);
 #endif
   pthread_mutex_lock(&g_mu);
-  static const char *name = "wipefx.log";
-  for (int k = 0; k < 2; k++) {
-    char path[340]; snprintf(path, sizeof path, "%s%s", k ? g_dir1 : g_dir0, name);
-    FILE *f = fopen(path, "a");
-    if (f) { fputs(line, f); fclose(f); break; }
+  // Lines that cannot be written yet (storage not mounted early in start-up, folder missing) wait here and go out with the next write.
+  static char pend[24][460]; static int npend = 0;
+  if (npend < 24) snprintf(pend[npend++], sizeof pend[0], "%s", line);
+  FILE *f = nullptr;
+  for (int k = 0; k < 3 && !f; k++) {
+    char path[340]; snprintf(path, sizeof path, "%swipefx.log", dir_of(k));
+    f = fopen(path, "a");
+    if (!f) { char d[340]; snprintf(d, sizeof d, "%s", dir_of(k)); size_t n = strlen(d); if (n > 1) d[n - 1] = 0; mkdir(d, 0777); f = fopen(path, "a"); }
   }
+  if (f) { for (int i = 0; i < npend; i++) fputs(pend[i], f); npend = 0; fclose(f); }
   pthread_mutex_unlock(&g_mu);
 }
 
@@ -78,8 +84,8 @@ static volatile int g_mode = M_LOG, g_redir = R_WHITEFLASH;
 static volatile float g_skipdt = 100.f;
 
 static void cfg_load() {
-  for (int k = 0; k < 2; k++) {
-    char path[340]; snprintf(path, sizeof path, "%swipefx.cfg", k ? g_dir1 : g_dir0);
+  for (int k = 0; k < 3; k++) {
+    char path[340]; snprintf(path, sizeof path, "%swipefx.cfg", dir_of(k));
     FILE *f = fopen(path, "r"); if (!f) continue;
     int mode = M_LOG, redir = R_WHITEFLASH; float dt = 100.f; char line[160];
     while (fgets(line, sizeof line, f)) {
@@ -98,8 +104,8 @@ static void cfg_load() {
 static void cfg_refresh() {                        // cheap: at most one stat() per second
   static double next = 0; static time_t mt = 0;
   double t = now_sec(); if (t < next) return; next = t + 1.0;
-  for (int k = 0; k < 2; k++) {
-    char path[340]; snprintf(path, sizeof path, "%swipefx.cfg", k ? g_dir1 : g_dir0);
+  for (int k = 0; k < 3; k++) {
+    char path[340]; snprintf(path, sizeof path, "%swipefx.cfg", dir_of(k));
     struct stat st; if (stat(path, &st) == 0) { if (st.st_mtime != mt) { mt = st.st_mtime; cfg_load(); } return; }
   }
 }
